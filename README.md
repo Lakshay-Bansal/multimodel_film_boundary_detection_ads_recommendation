@@ -128,23 +128,31 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 5. Configure Hugging Face API Key (Free Serverless Inference)
-Instead of requiring expensive self-hosted GPU endpoints, the pipeline now supports free Hugging Face Serverless Inference API models (such as `Salesforce/blip-image-captioning-large`).
+### 5. Configure Vision API Key (Free Inference)
+The pipeline generates rich multimodal descriptions for video clips without requiring self-hosted GPU servers by using free multimodal vision APIs:
 
-1. Obtain a free Hugging Face User Access Token (with Read permission) from:
-   👉 **[https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)**
-2. Create or update your `.env` file in the root directory:
+1. **Option A: OpenRouter Free Multimodal Vision (Recommended)**
+   Get a free API key at 👉 **[https://openrouter.ai/keys](https://openrouter.ai/keys)**
+   Add to your `.env` file:
    ```env
-   # Hugging Face Access Token
+   OPEN_ROUTER_API=sk-or-v1-your_openrouter_key_here
+   OPENROUTER_VISION_MODEL=nvidia/nemotron-3.5-super-vl:free
+   ```
+
+2. **Option B: Hugging Face Serverless Inference API**
+   Obtain a free User Access Token (with Read permission) from 👉 **[https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)**
+   Add to your `.env` file:
+   ```env
    HUGGINGFACE_API_KEY=hf_your_token_here
-
-   # Free Vision Model (Default)
    HF_MODEL=Salesforce/blip-image-captioning-large
-
-   # Keyframes sampled per video clip (Default: 3)
    HF_NUM_FRAMES=3
    ```
-*(Note: If you have a self-hosted Video-LLaVA microservice, you can still optionally set `VIDEO_LLAVA_URL=http://<IP>:8084/describe_video` in `.env` as a fallback. If precomputed CSV files exist, the pipeline uses them directly).*
+
+3. **Option C: Self-Hosted Video-LLaVA Microservice**
+   Optionally set `VIDEO_LLAVA_URL=http://<IP>:8084/describe_video` in `.env`.
+
+> [!IMPORTANT]
+> The pipeline fails fast with an explicit error if vision model API calls fail or credentials are missing, preventing corrupt or placeholder dummy descriptions from polluting downstream semantic recommendation.
 
 ---
 
@@ -216,7 +224,7 @@ python ads_description.py
 ```bash
 python -c "from src.scene_description import generate_scene_desc; generate_scene_desc('Spiderman 1.mkv')"
 ```
-- Scans context clips, requests visual captions via Hugging Face Serverless API, and saves them directly to `Movie/<movie_name>/scene_description.csv`.
+- Scans context clips, requests visual captions via the configured vision API (OpenRouter or Hugging Face), and saves them directly to `Movie/<movie_name>/scene_description.csv`. If captioning fails, it raises an error immediately so issues can be inspected and resolved.
 
 ---
 

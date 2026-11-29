@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DEFAULT_HF_MODEL = os.getenv("HF_MODEL", "Salesforce/blip-image-captioning-large")
+DEFAULT_OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 ROUTER_API_URL = "https://router.huggingface.co/hf-inference/models/{model_id}"
 LEGACY_API_URL = "https://api-inference.huggingface.co/models/{model_id}"
 
@@ -29,6 +30,15 @@ def get_hf_api_key(api_key: Optional[str] = None) -> Optional[str]:
     if api_key:
         return api_key.strip()
     for env_var in ("HUGGINGFACE_API_KEY", "HF_TOKEN", "HF_API_KEY"):
+        val = os.getenv(env_var)
+        if val and val.strip():
+            return val.strip()
+    return None
+
+
+def get_openrouter_api_key() -> Optional[str]:
+    """Retrieve OpenRouter API key from environment variables."""
+    for env_var in ("OPEN_ROUTER_API", "OPENROUTER_API_KEY", "OPENROUTER_API"):
         val = os.getenv(env_var)
         if val and val.strip():
             return val.strip()
@@ -164,6 +174,66 @@ def query_hf_image_caption(
     raise RuntimeError(f"Hugging Face Inference API failed for model '{model_name}': {last_error}")
 
 
+def query_openrouter_image_caption(
+    image_bytes: bytes,
+    api_key: str,
+    model_name: str = DEFAULT_OPENROUTER_MODEL,
+    max_retries: int = 3
+) -> str:
+    """
+    Queries OpenRouter multimodal API for an image caption using free vision models.
+    """
+    import base64
+    b64_image = base64.b64encode(image_bytes).decode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "model": model_name,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": "Describe this movie scene in 1-2 concise, objective sentences for advertisement context matching."
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:image/jpeg;base64,{b64_image}"
+                        }
+                    }
+                ]
+            }
+        ]
+    }
+    for attempt in range(max_retries):
+        try:
+            resp = requests.post(
+                "https://openrouter.ai/api/v1/chat/completions",
+                headers=headers,
+                json=payload,
+                timeout=60
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+                if content:
+                    return content
+            elif resp.status_code in (429, 503):
+                time.sleep(2.0 * (attempt + 1))
+                continue
+            else:
+                raise RuntimeError(f"OpenRouter API HTTP {resp.status_code}: {resp.text}")
+        except requests.RequestException as e:
+            if attempt == max_retries - 1:
+                raise RuntimeError(f"OpenRouter API request failed: {e}")
+            time.sleep(2.0)
+    raise RuntimeError("OpenRouter API failed after retries.")
+
+
 def synthesize_frame_captions(captions: List[str]) -> str:
     """
     Synthesizes multiple frame-level captions into a cohesive video scene description.
@@ -209,11 +279,15 @@ def describe_video(
     Generates a natural language description for a given video file.
 
     Priority:
-    1. If HUGGINGFACE_API_KEY is available: extracts keyframes and queries free Hugging Face model.
-    2. Fallback: If a legacy hosted URL (like self-hosted Video-LLaVA) is provided/configured, calls it.
+    1. OpenRouter Vision API (if OPEN_ROUTER_API is set): queries free multimodal vision model.
+    2. Hugging Face Serverless API (if HUGGINGFACE_API_KEY is set): queries HF vision model.
+    3. Self-hosted Video-LLaVA microservice (if VIDEO_LLAVA_URL is set).
+    Fails immediately with an explicit error if no provider succeeds (no fallback placeholders).
     """
+    openrouter_key = get_openrouter_api_key()
     hf_key = get_hf_api_key(api_key)
-    target_model = model_name or os.getenv("HF_MODEL", DEFAULT_HF_MODEL)
+    target_hf_model = model_name or os.getenv("HF_MODEL", DEFAULT_HF_MODEL)
+    target_openrouter_model = os.getenv("OPENROUTER_VISION_MODEL", DEFAULT_OPENROUTER_MODEL)
 
     if num_frames is None:
         try:
@@ -221,36 +295,54 @@ def describe_video(
         except ValueError:
             num_frames = 3
 
-    # Check for legacy hosted microservice fallback if no HF key is present
+    # Check for legacy hosted microservice
     url = hosted_url or os.getenv("VIDEO_LLAVA_URL")
-    if not hf_key and url:
-        print(f"  [Fallback] No Hugging Face API key found, querying legacy hosted URL: {url}")
+    if not openrouter_key and not hf_key and url:
+        print(f"  [Microservice] Querying self-hosted Video-LLaVA endpoint: {url}")
         with open(video_path, "rb") as video_file:
             files = {"video": video_file}
             resp = requests.post(url, files=files, timeout=120)
+            if resp.status_code != 200:
+                raise RuntimeError(f"Hosted microservice failed HTTP {resp.status_code}: {resp.text}")
             data = resp.json()
             return data.get("description", str(data))
 
-    if not hf_key:
+    if not openrouter_key and not hf_key:
         raise ValueError(
-            "Hugging Face API key is missing!\n"
-            "Please obtain a free API token from https://huggingface.co/settings/tokens\n"
-            "and add it to your .env file:\n"
-            "    HUGGINGFACE_API_KEY=hf_xxxxxxxxxxxxxxxxxxxx\n"
-            "or set the HUGGINGFACE_API_KEY environment variable."
+            "No vision API key found!\n"
+            "Please configure OPEN_ROUTER_API (recommended, free vision models)\n"
+            "or HUGGINGFACE_API_KEY in your .env file."
         )
 
-    # Extract keyframes and query Hugging Face Inference API
     keyframes = extract_keyframes_from_video(video_path, num_frames=num_frames)
     frame_captions: List[str] = []
 
-    for i, img_bytes in enumerate(keyframes):
-        caption = query_hf_image_caption(
-            image_bytes=img_bytes,
-            api_key=hf_key,
-            model_name=target_model
-        )
-        frame_captions.append(caption)
+    # Priority 1: OpenRouter free multimodal vision
+    if openrouter_key:
+        try:
+            for img_bytes in keyframes:
+                caption = query_openrouter_image_caption(
+                    image_bytes=img_bytes,
+                    api_key=openrouter_key,
+                    model_name=target_openrouter_model
+                )
+                frame_captions.append(caption)
+            return synthesize_frame_captions(frame_captions)
+        except Exception as err:
+            if not hf_key:
+                raise RuntimeError(f"OpenRouter vision captioning failed: {err}")
+            print(f"  [Notice] OpenRouter vision failed ({err}), falling back to Hugging Face...")
 
-    description = synthesize_frame_captions(frame_captions)
-    return description
+    # Priority 2: Hugging Face Serverless API
+    if hf_key:
+        frame_captions = []
+        for img_bytes in keyframes:
+            caption = query_hf_image_caption(
+                image_bytes=img_bytes,
+                api_key=hf_key,
+                model_name=target_hf_model
+            )
+            frame_captions.append(caption)
+        return synthesize_frame_captions(frame_captions)
+
+    raise RuntimeError("Vision captioning failed: all providers exhausted.")

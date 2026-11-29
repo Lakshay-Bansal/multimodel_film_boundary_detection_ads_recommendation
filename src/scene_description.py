@@ -106,13 +106,9 @@ def generate_scene_desc(
     data = []
 
     for idx, file_path in enumerate(tqdm(scene_files, desc=f"Captioning '{movie_stem}' clips")):
-        try:
-            scene_desc = read_scene(file_path, model_name=model_name, num_frames=num_frames)
-            tqdm.write(f"  Clip #{idx+1} ({os.path.basename(file_path)}): {scene_desc}")
-            data.append({"video_path": str(file_path), "description": scene_desc})
-        except Exception as e:
-            tqdm.write(f"  [Warning] Failed to describe clip #{idx+1} ({file_path}): {e}")
-            data.append({"video_path": str(file_path), "description": f"Scene context clip #{idx+1}."})
+        scene_desc = read_scene(file_path, model_name=model_name, num_frames=num_frames)
+        tqdm.write(f"  Clip #{idx+1} ({os.path.basename(file_path)}): {scene_desc}")
+        data.append({"video_path": str(file_path), "description": scene_desc})
 
     df = pd.DataFrame(data, columns=["video_path", "description"])
     df.to_csv(save_scene_description_path, index=False)
