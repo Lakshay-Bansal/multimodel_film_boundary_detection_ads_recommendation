@@ -85,7 +85,11 @@ def generate_scene_desc(
     found_clip_dir = None
     for c_dir in candidate_clip_dirs:
         if os.path.exists(c_dir):
-            files = sorted(glob.glob(os.path.join(c_dir, "*.mp4")))
+            files = [
+                os.path.join(c_dir, f)
+                for f in sorted(os.listdir(c_dir))
+                if f.lower().endswith(".mp4")
+            ]
             if files:
                 scene_files = files
                 found_clip_dir = c_dir

@@ -53,6 +53,11 @@ def run(
     if not os.path.exists(threshold_file):
         print("\n[Step 1] Detecting scene boundaries from TransNetV2 predictions...")
         generate_threshold_scenes(movie_name, shot_size=shot_size, threshold=threshold)
+        alt = os.path.join(os.getcwd(), f'Movie/{movie_name}.theshold_scenes_final.txt')
+        if os.path.exists(alt):
+            threshold_file = alt
+        elif os.path.exists(os.path.join(movie_subfolder, f'{movie_name}.theshold_scenes_final.txt')):
+            threshold_file = os.path.join(movie_subfolder, f'{movie_name}.theshold_scenes_final.txt')
     else:
         print(f"\n[Step 1] Found existing scene boundary file: {threshold_file}")
 

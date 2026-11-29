@@ -5,6 +5,9 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# Irrelevantfiles
+*/Presumed*
+
 # C extensions
 *.so
 
