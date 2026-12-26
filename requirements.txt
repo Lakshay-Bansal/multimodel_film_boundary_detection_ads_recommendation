@@ -10,6 +10,11 @@ opencv-python>=4.8.0
 moviepy>=1.0.3
 pillow>=10.0.0
 scenedetect[opencv]>=0.6.2
+ffmpeg-python>=0.2.0
+
+# Scene Boundary Detection (TransNetV2)
+tensorflow>=2.10.0
+transnetv2 @ git+https://github.com/soCzech/TransNetV2.git
 
 # Data Processing & Utilities
 numpy>=1.24.0

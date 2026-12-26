@@ -22,7 +22,11 @@ load_dotenv()
 DEFAULT_HF_MODEL = os.getenv("HF_MODEL", "Salesforce/blip-image-captioning-large")
 DEFAULT_OPENROUTER_MODEL = os.getenv("OPENROUTER_VISION_MODEL", "nvidia/nemotron-3.5-super-vl:free")
 ROUTER_API_URL = "https://router.huggingface.co/hf-inference/models/{model_id}"
-LEGACY_API_URL = "https://api-inference.huggingface.co/models/{model_id}"
+
+# Global cache for local Hugging Face BLIP model fallback
+_LOCAL_PROCESSOR = None
+_LOCAL_MODEL = None
+_LOCAL_MODEL_ID = None
 
 
 def get_hf_api_key(api_key: Optional[str] = None) -> Optional[str]:
@@ -118,7 +122,6 @@ def query_hf_image_caption(
 
     endpoints = [
         ROUTER_API_URL.format(model_id=model_name),
-        LEGACY_API_URL.format(model_id=model_name)
     ]
 
     last_error = None
@@ -174,11 +177,39 @@ def query_hf_image_caption(
     raise RuntimeError(f"Hugging Face Inference API failed for model '{model_name}': {last_error}")
 
 
+def query_local_hf_image_caption(
+    image_bytes: bytes,
+    model_name: str = DEFAULT_HF_MODEL,
+) -> str:
+    """
+    Runs image captioning locally using Hugging Face transformers (BLIP)
+    when cloud APIs are rate-limited or unavailable.
+    """
+    global _LOCAL_PROCESSOR, _LOCAL_MODEL, _LOCAL_MODEL_ID
+    import io
+    import torch
+    from PIL import Image
+    from transformers import BlipProcessor, BlipForConditionalGeneration
+
+    if _LOCAL_MODEL is None or _LOCAL_MODEL_ID != model_name:
+        print(f"  [Local Vision] Loading '{model_name}' locally via transformers...")
+        _LOCAL_PROCESSOR = BlipProcessor.from_pretrained(model_name)
+        _LOCAL_MODEL = BlipForConditionalGeneration.from_pretrained(model_name)
+        _LOCAL_MODEL.eval()
+        _LOCAL_MODEL_ID = model_name
+
+    image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    inputs = _LOCAL_PROCESSOR(images=image, return_tensors="pt")
+    with torch.no_grad():
+        out = _LOCAL_MODEL.generate(**inputs, max_new_tokens=50)
+    return _LOCAL_PROCESSOR.decode(out[0], skip_special_tokens=True).strip()
+
+
 def query_openrouter_image_caption(
     image_bytes: bytes,
     api_key: str,
     model_name: str = DEFAULT_OPENROUTER_MODEL,
-    max_retries: int = 3
+    max_retries: int = 2
 ) -> str:
     """
     Queries OpenRouter multimodal API for an image caption using free vision models.
@@ -189,49 +220,59 @@ def query_openrouter_image_caption(
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json"
     }
-    payload = {
-        "model": model_name,
-        "messages": [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": "Describe this movie scene in 1-2 concise, objective sentences for advertisement context matching."
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:image/jpeg;base64,{b64_image}"
+    candidate_models = [model_name]
+    for fallback_model in ("google/gemma-4-26b-a4b-it:free", "google/gemma-4-31b-it:free"):
+        if fallback_model not in candidate_models:
+            candidate_models.append(fallback_model)
+
+    last_error = None
+    for current_model in candidate_models:
+        payload = {
+            "model": current_model,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "Describe this movie scene in 1-2 concise, objective sentences for advertisement context matching."
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/jpeg;base64,{b64_image}"
+                            }
                         }
-                    }
-                ]
-            }
-        ]
-    }
-    for attempt in range(max_retries):
-        try:
-            resp = requests.post(
-                "https://openrouter.ai/api/v1/chat/completions",
-                headers=headers,
-                json=payload,
-                timeout=60
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                content = data.get("choices", [{}])[0].get("message", {}).get("content", "").strip()
-                if content:
-                    return content
-            elif resp.status_code in (429, 503):
-                time.sleep(2.0 * (attempt + 1))
-                continue
-            else:
-                raise RuntimeError(f"OpenRouter API HTTP {resp.status_code}: {resp.text}")
-        except requests.RequestException as e:
-            if attempt == max_retries - 1:
-                raise RuntimeError(f"OpenRouter API request failed: {e}")
-            time.sleep(2.0)
-    raise RuntimeError("OpenRouter API failed after retries.")
+                    ]
+                }
+            ]
+        }
+        for attempt in range(max_retries):
+            try:
+                resp = requests.post(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers=headers,
+                    json=payload,
+                    timeout=60
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    content = (data.get("choices", [{}])[0].get("message", {}).get("content") or "").strip()
+                    if content:
+                        return content
+                    last_error = f"Empty response from {current_model}"
+                elif resp.status_code in (429, 503):
+                    last_error = f"HTTP {resp.status_code} from {current_model}: {resp.text[:200]}"
+                    time.sleep(3.0 * (attempt + 1))
+                    continue
+                else:
+                    last_error = f"HTTP {resp.status_code} from {current_model}: {resp.text[:200]}"
+                    break
+            except requests.RequestException as e:
+                last_error = str(e)
+                time.sleep(2.0)
+
+    raise RuntimeError(f"OpenRouter API failed after retries: {last_error}")
 
 
 def synthesize_frame_captions(captions: List[str]) -> str:
@@ -329,20 +370,14 @@ def describe_video(
                 frame_captions.append(caption)
             return synthesize_frame_captions(frame_captions)
         except Exception as err:
-            if not hf_key:
-                raise RuntimeError(f"OpenRouter vision captioning failed: {err}")
-            print(f"  [Notice] OpenRouter vision failed ({err}), falling back to Hugging Face...")
+            print(f"  [Notice] OpenRouter vision unavailable ({err}), using local '{target_hf_model}'...")
 
-    # Priority 2: Hugging Face Serverless API
-    if hf_key:
-        frame_captions = []
-        for img_bytes in keyframes:
-            caption = query_hf_image_caption(
-                image_bytes=img_bytes,
-                api_key=hf_key,
-                model_name=target_hf_model
-            )
-            frame_captions.append(caption)
-        return synthesize_frame_captions(frame_captions)
-
-    raise RuntimeError("Vision captioning failed: all providers exhausted.")
+    # Priority 2: Local Hugging Face transformers (BLIP)
+    frame_captions = []
+    for img_bytes in keyframes:
+        caption = query_local_hf_image_caption(
+            image_bytes=img_bytes,
+            model_name=target_hf_model
+        )
+        frame_captions.append(caption)
+    return synthesize_frame_captions(frame_captions)

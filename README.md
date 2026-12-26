@@ -129,6 +129,7 @@ conda activate film_ads
 ```
 
 ### 4. Install Dependencies
+*(Requires `git` on PATH to install `transnetv2` from GitHub along with `tensorflow` and `ffmpeg-python`.)*
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
@@ -145,11 +146,9 @@ The pipeline generates rich multimodal descriptions for video clips without requ
    OPENROUTER_VISION_MODEL=nvidia/nemotron-3.5-super-vl:free
    ```
 
-2. **Option B: Hugging Face Serverless Inference API**
-   Obtain a free User Access Token (with Read permission) from 👉 **[https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)**
-   Add to your `.env` file:
+2. **Option B: Local Hugging Face BLIP Fallback (`transformers`)**
+   If OpenRouter is rate-limited or unavailable, the pipeline automatically falls back to running the configured Hugging Face BLIP model locally via `transformers`:
    ```env
-   HUGGINGFACE_API_KEY=hf_your_token_here
    HF_MODEL=Salesforce/blip-image-captioning-large
    HF_NUM_FRAMES=3
    ```
@@ -257,7 +256,7 @@ python src/mapping_scene_with_ads.py
 ---
 
 ### Step 5: Run Interactive Video Player Demo
-Launch the desktop media player to simulate real-time playback and dynamic ad insertion for a specific movie:
+Launch the desktop media player directly on already-saved boundary and description files (without re-running detection or captioning):
 ```bash
 python src/video_player.py "<movie_name>"
 ```
