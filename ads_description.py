@@ -60,20 +60,20 @@ def generate_ads_desc(
     and saves ads_description.csv ONLY in the Ads/ folder.
     """
     # Candidate ad directories in order of preference
-    candidate_dirs = []
     if ads_dir:
-        candidate_dirs.append(ads_dir)
-    candidate_dirs.extend([
-        os.path.join(os.getcwd(), "Ads"),
-        os.path.join(os.getcwd(), "Movie", "Ads"),
-    ])
+        candidate_dirs = [os.path.abspath(ads_dir)]
+    else:
+        candidate_dirs = [
+            os.path.join(os.getcwd(), "Ads"),
+            os.path.join(os.getcwd(), "Movie", "Ads"),
+        ]
 
     ads_files_path = []
     for c_dir in candidate_dirs:
         if os.path.exists(c_dir):
             found = glob.glob(os.path.join(c_dir, "**", "*.mp4"), recursive=True)
             if found:
-                ads_files_path.extend(found)
+                ads_files_path.extend(os.path.abspath(p) for p in found)
 
     # Deduplicate video paths
     ads_files_path = sorted(list(set(ads_files_path)))
@@ -81,19 +81,32 @@ def generate_ads_desc(
     # Save ONLY to Ads/ads_description.csv
     ads_save_path = os.path.join(os.getcwd(), "Ads", "ads_description.csv")
 
-    if os.path.exists(ads_save_path) and not force and not ads_files_path:
-        print(f"Found existing ads description file: {ads_save_path}")
-        return pd.read_csv(ads_save_path)
+    existing_df = None
+    if os.path.exists(ads_save_path):
+        existing_df = pd.read_csv(ads_save_path)
+        if not force and not ads_files_path:
+            print(f"Found existing ads description file: {ads_save_path}")
+            return existing_df
 
     if not ads_files_path:
-        if os.path.exists(ads_save_path):
+        if existing_df is not None:
             print(f"No new video files found to process, loaded existing: {ads_save_path}")
-            return pd.read_csv(ads_save_path)
+            return existing_df
         raise FileNotFoundError(
             f"No advertisement video files (.mp4) found in candidate directories: {candidate_dirs}"
         )
 
-    print(f"\n[Ad Captioning] Discovered {len(ads_files_path)} ad video(s) to process...")
+    if existing_df is not None and not force:
+        existing_paths = {os.path.normcase(os.path.abspath(str(p))) for p in existing_df["video_path"]}
+        new_files = [p for p in ads_files_path if os.path.normcase(os.path.abspath(p)) not in existing_paths]
+        if not new_files:
+            print(f"All {len(ads_files_path)} ad video(s) already exist in: {ads_save_path}")
+            return existing_df
+        print(f"\n[Ad Captioning] Found {len(new_files)} new ad video(s) to append (keeping {len(existing_df)} existing)...")
+        ads_files_path = new_files
+    else:
+        print(f"\n[Ad Captioning] Discovered {len(ads_files_path)} ad video(s) to process...")
+
     data = []
 
     for idx, file_path in enumerate(tqdm(ads_files_path, desc="Processing Ads")):
@@ -104,13 +117,22 @@ def generate_ads_desc(
             tqdm.write(f"  Ad #{idx+1} ({os.path.basename(file_path)}): {ads_description}")
             data.append({"video_path": str(file_path), "description": ads_description})
 
-    df = pd.DataFrame(data, columns=["video_path", "description"])
-    print(f"\nSuccessfully generated descriptions for {df.shape[0]} advertisements.")
+    new_df = pd.DataFrame(data, columns=["video_path", "description"])
+    print(f"\nSuccessfully generated descriptions for {new_df.shape[0]} advertisements.")
+
+    if existing_df is not None and not existing_df.empty:
+        new_norm_paths = {os.path.normcase(os.path.abspath(str(p))) for p in new_df["video_path"]}
+        kept_df = existing_df[
+            ~existing_df["video_path"].apply(lambda p: os.path.normcase(os.path.abspath(str(p))) in new_norm_paths)
+        ]
+        df = pd.concat([kept_df, new_df], ignore_index=True)
+    else:
+        df = new_df
 
     # Save strictly to Ads folder
     os.makedirs(os.path.dirname(os.path.abspath(ads_save_path)), exist_ok=True)
     df.to_csv(ads_save_path, index=False)
-    print(f"  Saved ads description exclusively to: {ads_save_path}")
+    print(f"  Saved {df.shape[0]} total ads description(s) to: {ads_save_path}")
 
     return df
 

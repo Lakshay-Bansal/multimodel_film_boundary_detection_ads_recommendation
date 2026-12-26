@@ -233,7 +233,9 @@ python -c "from src.threshold_scenes_transnetv2 import generate_scene_vis; gener
 ```bash
 python ads_description.py
 ```
-- Scans `Ads/` for MP4 ad files, extracts keyframes, queries the Hugging Face Serverless Vision API, and compiles `Ads/ads_description.csv`.
+- Scans `Ads/` recursively for MP4 ad files, extracts keyframes, generates captions via the configured vision provider (OpenRouter or local `transformers` BLIP fallback), and saves to `Ads/ads_description.csv`.
+- **Incremental updates**: By default, existing entries in `Ads/ads_description.csv` are preserved and only newly added `.mp4` files are captioned and appended.
+- **Targeted folder / re-captioning**: Use `--ads-dir` (e.g. `python ads_description.py --ads-dir Ads/Indian_Ads`) to process a specific subfolder while keeping existing entries from other folders, and add `--force` to overwrite descriptions for those matching files.
 - Optional flags: `python ads_description.py --model Salesforce/blip-image-captioning-large --frames 3`
 
 #### 3b. Describe Scene Clips:
