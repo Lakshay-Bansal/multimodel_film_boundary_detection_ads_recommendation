@@ -32,41 +32,40 @@ class SimpleVideoPlayer:
         self.map_ads_index = None
         self.scene_number_updated = False
 
-        # Frame resize new height and width
-        self.new_width, self.new_height = 800, 360
-
+        # Responsive video display dimensions based on screen size
+        screen_w = root.winfo_screenwidth()
+        screen_h = root.winfo_screenheight()
+        self.new_width = max(480, int(screen_w * 0.62))
+        self.new_height = max(270, int(screen_h * 0.50))
 
         self.root = root
         self.root.title("Netflix Video Player")
+        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(0, weight=3)
+        self.root.grid_rowconfigure(2, weight=1)
 
-        first_row_frame = tk.LabelFrame(root, text="", bg="black", fg="white", padx=15, pady=5, width=self.new_width+500, height=self.new_height+50)
-        first_row_frame.grid(row=0, column=0, padx=10, pady=10, sticky="nw")
-        first_row_frame.grid_propagate(False)
+        first_row_frame = tk.LabelFrame(root, text="", bg="black", fg="white", padx=10, pady=5)
+        first_row_frame.grid(row=0, column=0, padx=10, pady=6, sticky="nsew")
+        first_row_frame.grid_columnconfigure(0, weight=3)
+        first_row_frame.grid_columnconfigure(1, weight=1)
+        first_row_frame.grid_rowconfigure(0, weight=1)
 
         # Video Play window
-        video_play_frame = tk.LabelFrame(first_row_frame, text="Video Player", bg="black", fg="white", padx=5, pady=5, width=self.new_width+50, height=self.new_height+50)
-        video_play_frame.grid(row=0, column=0, padx=10, pady=5)
-        video_play_frame.grid_propagate(False)
+        video_play_frame = tk.LabelFrame(first_row_frame, text="Video Player", bg="black", fg="white", padx=5, pady=5)
+        video_play_frame.grid(row=0, column=0, padx=6, pady=5, sticky="nsew")
 
-        # Define the display size of the video
-        # self.video_width = 320
-        # self.video_height = 240
         self.video_label = tk.Label(video_play_frame, text="Video Player", bg="gray")
-        self.video_label.grid(row=0, column=0, padx=5, pady=5)
+        self.video_label.pack(expand=True, fill=tk.BOTH, padx=5, pady=5)
 
-
-        # Create a ScrolledText widget for scene boundary65
         # Create a ScrolledText widget for scene boundary
-        text_frame = tk.LabelFrame(first_row_frame, text="Scene Boundary", bg="black", fg="white", padx=5, pady=5, width=150, height=self.new_height+50)
-        text_frame.grid(row=0, column=1, padx=10, pady=5)
-        text_frame.grid_propagate(False)
-        self.text_area = scrolledtext.ScrolledText(text_frame, width=40, height=20)
-        self.text_area.pack(padx=10, pady=5)
+        text_frame = tk.LabelFrame(first_row_frame, text="Scene Boundary", bg="black", fg="white", padx=5, pady=5)
+        text_frame.grid(row=0, column=1, padx=6, pady=5, sticky="nsew")
+        self.text_area = scrolledtext.ScrolledText(text_frame, width=22, height=15)
+        self.text_area.pack(expand=True, fill=tk.BOTH, padx=6, pady=5)
 
         # Video buttons functionality
-        button_frame = tk.LabelFrame(root, text="Video Buttons", bg="black", fg="white", padx=15, pady=15, width=self.new_width+500, height=80)
-        button_frame.grid(row=1, column=0, padx=5, pady=5, sticky="nw")
-        button_frame.grid_propagate(False)
+        button_frame = tk.LabelFrame(root, text="Video Buttons", bg="black", fg="white", padx=10, pady=8)
+        button_frame.grid(row=1, column=0, padx=10, pady=4, sticky="ew")
 
         self.load_video_button = tk.Button(button_frame, text="Load video", command=self.load_video)
         self.load_video_button.grid(row=0, column=0, padx=5, pady=5)
@@ -86,37 +85,33 @@ class SimpleVideoPlayer:
         self.play_button = tk.Button(button_frame, text="play", command=self.playfunc)
         self.play_button.grid(row=0, column=5, padx=5, pady=5)
 
-
-        # Present frame in a cloumn 
-        scene_start_frames_string = ""
-        for sf in self.scene_start_frames:
-            scene_start_frames_string += f"{sf}\n"
-        self.text_area.insert(tk.END, scene_start_frames)
+        # Present frame numbers one per line
+        scene_start_frames_string = "\n".join(str(sf) for sf in self.scene_start_frames)
+        self.text_area.insert(tk.END, scene_start_frames_string)
         self.text_area.configure(state=tk.DISABLED)
 
+        # Create a Scene description & Ads description panel
+        desc_frame = tk.LabelFrame(root, text="Description", bg="black", fg="white", padx=10, pady=8)
+        desc_frame.grid(row=2, column=0, padx=10, pady=6, sticky="nsew")
+        desc_frame.grid_columnconfigure(0, weight=1)
+        desc_frame.grid_columnconfigure(1, weight=1)
+        desc_frame.grid_rowconfigure(0, weight=1)
 
-        # Create a Scene description ScrolledText widget
-        desc_frame = tk.LabelFrame(root, text="Description", bg="black", fg="white", padx=15, pady=15, width=self.new_width+500, height=200)
-        desc_frame.grid(row=2, column=0, padx=10, pady=10, sticky="nw")
-        desc_frame.grid_propagate(False)
+        scene_desc_frame = tk.LabelFrame(desc_frame, text="Scene Description", bg="black", fg="white", padx=8, pady=5)
+        scene_desc_frame.grid(row=0, column=0, padx=6, pady=4, sticky="nsew")
 
-        scene_desc_frame = tk.LabelFrame(desc_frame, text="Scene Description", bg="black", fg="white", padx=15, pady=5)
-        scene_desc_frame.grid(row=0, column=0, padx=4, pady=4)
-        # scene_desc_frame.grid_propagate(False)
-
-        self.scene_desc_frame = scrolledtext.ScrolledText(scene_desc_frame, width=65, height=5)
-        self.scene_desc_frame.pack(padx=5, pady=3)
+        self.scene_desc_frame = scrolledtext.ScrolledText(scene_desc_frame, width=40, height=5, wrap=tk.WORD)
+        self.scene_desc_frame.pack(expand=True, fill=tk.BOTH, padx=5, pady=3)
 
         self.scene_desc_frame.insert(tk.END, self.scene_desc_display(self.scene_description["description"].iloc[self.scene_number]))
         self.scene_desc_frame.configure(state=tk.DISABLED)
 
         # Create a Ads description ScrolledText widget
-        ads_desc_frame = tk.LabelFrame(desc_frame, text="ads Description", bg="black", fg="white", padx=15, pady=5)
-        ads_desc_frame.grid(row=0, column=1, padx=50, pady=3)
-        # ads_desc_frame.grid_propagate(False)
+        ads_desc_frame = tk.LabelFrame(desc_frame, text="ads Description", bg="black", fg="white", padx=8, pady=5)
+        ads_desc_frame.grid(row=0, column=1, padx=6, pady=4, sticky="nsew")
 
-        self.ads_desc_frame = scrolledtext.ScrolledText(ads_desc_frame, width=65, height=5)
-        self.ads_desc_frame.pack(padx=5, pady=3)
+        self.ads_desc_frame = scrolledtext.ScrolledText(ads_desc_frame, width=40, height=5, wrap=tk.WORD)
+        self.ads_desc_frame.pack(expand=True, fill=tk.BOTH, padx=5, pady=3)
 
         # Map all scenes with the relevant ads and gives a mapping index for a ads
         # self.map_ads_idx = map_scene_desc_ads(self.ads_description["description"].to_list(), self.scene_description["description"].to_list())

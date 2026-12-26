@@ -267,6 +267,38 @@ Or launch it automatically at the end of the pipeline:
 python main.py "<movie_name>" --play
 ```
 
+#### Player Interface Layout (Annotated Guide):
+
+![Interactive Video Player UI](./assets/video_player_ui.jpg)
+
+```text
++-----------------------------------------------------------------------+------------------------+
+| [1] Video Player                          Frame: 137464, Time: 01:35  | [2] Scene Boundary     |
+|                                                                       | 66732                  |
+|                    Main Movie / Inserted Ad Viewport                  | 90308                  |
+|                 (Auto-pauses movie & plays matched ad                 | 113884                 |
+|                     when boundary frame is reached)                   | 137460                 |
++-----------------------------------------------------------------------+------------------------+
+| [3] Video Buttons                                                                              |
+|  [Load video]  [Next scene]  [Back 30s]  [Next 30s]  [pause]  [play]                           |
++------------------------------------------------------------------------------------------------+
+| Description                                                                                    |
+| +--------------------------------------------+ +---------------------------------------------+ |
+| | [4] Scene Description                      | | [5] ads Description                         | |
+| | Visual description of the 30s context clip | | Description of the semantically matched ad  | |
+| | preceding the current boundary frame.      | | selected for this scene break.              | |
+| +--------------------------------------------+ +---------------------------------------------+ |
++------------------------------------------------------------------------------------------------+
+```
+
+| Section | Name | Purpose & Usage |
+|---|---|---|
+| **[1]** | **Video Player** | Displays the movie stream with live `Frame` and `Time` (`HH:MM:SS`) overlaid in the top-right. When playback hits a boundary frame, it pauses the movie, plays the matched ad in-place, and then resumes. |
+| **[2]** | **Scene Boundary** | Lists all detected ad-break frame numbers (one per line) loaded from `*.theshold_scenes_final.txt`. |
+| **[3]** | **Video Buttons** | **`Load video`**: Open `Movie/<movie_name>` (starts 15s before the first boundary). **`Next scene`**: Jump to the next boundary and refresh descriptions. **`Back 30s` / `Next 30s`**: Scrub 30 seconds. **`pause` / `play`**: Control playback. |
+| **[4]** | **Scene Description** | Shows the multimodal visual description of the 30s clip leading up to the active boundary (`scene_description.csv`). |
+| **[5]** | **ads Description** | Shows the description of the highest-similarity advertisement matched to the active scene (`Ads/ads_description.csv`). |
+
 #### How to Play & Verify Ad Insertion:
 1. **Launch the Player**: Run either command above. The player loads the detected boundary frames from `result/<movie_name>_scene_clips/<movie_name>.theshold_scenes_final.txt`, scene descriptions from `result/<movie_name>_scene_clips/scene_description.csv`, and ad mappings against `Ads/ads_description.csv`.
 2. **Load the Movie File**: Click the **`Load video`** button in the player UI and select `Movie/<movie_name>` in the file dialog.
