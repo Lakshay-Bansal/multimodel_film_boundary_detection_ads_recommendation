@@ -71,8 +71,14 @@ multimodel_film_boundary_detection_ads_recommendation/
 │   ├── Kung Fu Panda (2008)/           # Processed frames, scene timestamps & predictions
 │   └── Spiderman 1/                    # Predictions, visualizations & boundary frames
 ├── Research Paper/                     # Academic literature foundational to this implementation
-├── result/                             # Extracted 30s context clips and scene descriptions
-│   └── Spiderman 1.mkv_scene_clips/    # Extracted MP4 context clips & scene_description.csv
+├── result/                             # All generated per-movie outputs
+│   └── <movie_name>_scene_clips/       # Clips, boundary files, descriptions & visualization
+│       ├── 1_<frame>.mp4               # Extracted 30s pre-boundary clips
+│       ├── <movie_name>.theshold_scenes.txt
+│       ├── <movie_name>.theshold_scenes_final.txt
+│       ├── <movie_name>.theshold_scenes_timestamp.txt
+│       ├── <movie_name>.vis.png        # TransNetV2-style boundary grid visualization
+│       └── scene_description.csv       # Multimodal descriptions for each clip
 ├── obselete_code/                      # Prototype & PoC scripts (PySceneDetect, Ollama, LLaMA-3)
 │   └── README.md                       # Comprehensive documentation for legacy code
 ├── src/                                # Core processing pipeline modules
@@ -172,6 +178,9 @@ python main.py "Spiderman 1.mkv" --shot-size 50 --threshold 0.75
 
 # Run pipeline and immediately launch the interactive video player GUI demo:
 python main.py "Spiderman 1.mkv" --play
+
+# Generate scene boundary preview images alongside pipeline execution:
+python main.py "Spiderman 1.mkv" --images
 ```
 
 ### CLI Parameters & Flags:
@@ -182,6 +191,7 @@ python main.py "Spiderman 1.mkv" --play
 | `--shot-size` | `int` | `50` | Minimum shot length in frames to qualify as a cut candidate. |
 | `--threshold` | `float` | `0.7` | TransNetV2 cut probability threshold. |
 | `--play` | Flag | `False` | Launch interactive desktop video player GUI after processing completes. |
+| `--images` | Flag | `False` | Generate TransNetV2-style `<movie_name>.vis.png` boundary visualization in `result/<movie_name>_scene_clips/`. |
 
 ---
 
@@ -190,24 +200,31 @@ python main.py "Spiderman 1.mkv" --play
 If you prefer executing individual pipeline components manually:
 
 ### Step 1: Scene & Boundary Detection
-Filter raw TransNetV2 model frame predictions to identify suitable ad-break timestamps:
+Filter raw TransNetV2 model frame predictions to identify suitable ad-break timestamps (or automatically inspect video duration if `.predictions.txt` is not present):
 ```bash
-python src/threshold_scenes_transnetv2.py
+python -c "from src.threshold_scenes_transnetv2 import generate_threshold_scenes; generate_threshold_scenes('<movie_name>')"
 ```
-- **Inputs**: `Movie/<movie_name>.predictions.txt`
-- **Outputs**:
-  - `Movie/<movie_name>.theshold_scenes.txt`: Array of `[start_frame, end_frame]` pairs.
-  - `Movie/<movie_name>.theshold_scenes_timestamp.txt`: Timestamped boundaries.
+- **Inputs**: `Movie/<movie_name>.predictions.txt` (or `Movie/<movie_name>` video stream fallback)
+- **Outputs** (saved in `result/<movie_name>_scene_clips/`):
+  - `<movie_name>.theshold_scenes.txt`: Array of `[start_frame, end_frame]` pairs.
+  - `<movie_name>.theshold_scenes_final.txt`: Final boundary frames used for clipping & playback.
+  - `<movie_name>.theshold_scenes_timestamp.txt`: Timestamped boundaries.
 
 ---
 
-### Step 2: Context Clip Extraction
+### Step 2: Context Clip Extraction & Boundary Visualization
 Extract 30-second context subclips immediately preceding each identified boundary:
 ```bash
-python -c "from src.extract_30s_back_clip import generate_30s_back_scene_clips; generate_30s_back_scene_clips('Spiderman 1.mkv')"
+python -c "from src.extract_30s_back_clip import generate_30s_back_scene_clips; generate_30s_back_scene_clips('<movie_name>')"
 ```
-- **Inputs**: Video file (`Movie/<movie_name>`) and boundary frames (`Movie/<movie_name>.theshold_scenes_final.txt`).
+- **Inputs**: Video file (`Movie/<movie_name>`) and boundary frames (`result/<movie_name>_scene_clips/<movie_name>.theshold_scenes_final.txt`).
 - **Outputs**: Saved in `result/<movie_name>_scene_clips/` as numbered MP4 files (`1_<frame>.mp4`, `2_<frame>.mp4`, etc.).
+
+To generate the TransNetV2-style boundary visualization (`<movie_name>.vis.png` with green single-frame and blue all-frame prediction bars above each frame):
+```bash
+python -c "from src.threshold_scenes_transnetv2 import generate_scene_vis; generate_scene_vis('<movie_name>')"
+```
+- Saves `<movie_name>.vis.png` inside `result/<movie_name>_scene_clips/`.
 
 ---
 
@@ -222,9 +239,9 @@ python ads_description.py
 
 #### 3b. Describe Scene Clips:
 ```bash
-python -c "from src.scene_description import generate_scene_desc; generate_scene_desc('Spiderman 1.mkv')"
+python -c "from src.scene_description import generate_scene_desc; generate_scene_desc('<movie_name>')"
 ```
-- Scans context clips, requests visual captions via the configured vision API (OpenRouter or Hugging Face), and saves them directly to `Movie/<movie_name>/scene_description.csv`. If captioning fails, it raises an error immediately so issues can be inspected and resolved.
+- Scans context clips in `result/<movie_name>_scene_clips/`, requests visual captions via the configured vision API (OpenRouter or Hugging Face), and saves them directly to `result/<movie_name>_scene_clips/scene_description.csv`. If captioning fails, it raises an error immediately so issues can be inspected and resolved.
 
 ---
 
@@ -240,18 +257,25 @@ python src/mapping_scene_with_ads.py
 ---
 
 ### Step 5: Run Interactive Video Player Demo
-Launch the desktop media player to simulate real-time playback and dynamic ad insertion:
+Launch the desktop media player to simulate real-time playback and dynamic ad insertion for a specific movie:
 ```bash
-python src/video_player.py
+python src/video_player.py "<movie_name>"
+```
+Or launch it automatically at the end of the pipeline:
+```bash
+python main.py "<movie_name>" --play
 ```
 
-#### Player Controls & Interface:
-- **Load Video**: Open a movie file to start playback.
-- **Next Scene / Previous Scene**: Jump directly to candidate ad break points.
-- **Scrubbing**: Use `Next 30s` / `Back 30s` buttons.
-- **Scene Boundary List**: Scrollable pane showing all detected frame cut points.
-- **Scene Description Pane**: Displays the Video-LLaVA description of the scene context.
-- **Recommended Ad Pane**: Displays description and automatically loads and plays the semantically matched ad when the boundary frame is hit.
+#### How to Play & Verify Ad Insertion:
+1. **Launch the Player**: Run either command above. The player loads the detected boundary frames from `result/<movie_name>_scene_clips/<movie_name>.theshold_scenes_final.txt`, scene descriptions from `result/<movie_name>_scene_clips/scene_description.csv`, and ad mappings against `Ads/ads_description.csv`.
+2. **Load the Movie File**: Click the **`Load video`** button in the player UI and select `Movie/<movie_name>` in the file dialog.
+3. **Watch Automatic Ad Insertion**: Playback automatically starts **15 seconds before the first detected scene boundary** (with live frame number and timestamp overlaid in the top-right). When the movie reaches the exact boundary frame, the player automatically pauses the movie, plays the semantically matched advertisement video in the same window, updates the **Scene Description** and **ads Description** panes for the next boundary, and resumes movie playback.
+4. **Navigate & Verify All Boundaries**:
+   - **`Next scene`**: Jump directly to the next detected scene boundary frame and update the Scene Description and Recommended Ad panes.
+   - **`Back 30s` / `Next 30s`**: Scrub 30 seconds backward or forward around a boundary.
+   - **`pause` / `play`**: Pause or resume playback at any point.
+   - **Scene Boundary List**: Right-hand scrollable pane listing all detected boundary frame indices.
+   - **Scene Description / ads Description Panes**: Bottom panes displaying the active scene context description and the matched advertisement description.
 
 ---
 

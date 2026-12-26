@@ -256,11 +256,12 @@ class SimpleVideoPlayer:
         self.play_video()
     
     def scene_desc_display(self, text):
-        # other method
-        # first_video_desc = first_video_desc[re.search(r'ASSISTANT: ',first_video_desc).end():]
-        index = text.find("ASSISTANT")
-        final_text = text[index+11:]
-        return final_text
+        if not isinstance(text, str):
+            return str(text)
+        index = text.find("ASSISTANT:")
+        if index != -1:
+            return text[index + len("ASSISTANT:"):].strip()
+        return text.strip()
     
     def play_ads(self, clip_path):
         self.playing_ads = True
@@ -287,42 +288,57 @@ class SimpleVideoPlayer:
     
 
 if __name__ == "__main__":
-    movie_list = ["Spiderman 1.mkv", "Kung Fu Panda (2008).mp4", "Inception_720p.mp4"]
-    movie_name = movie_list[0]
+    import argparse
+    parser = argparse.ArgumentParser(description="Interactive Video Player with Ad Insertion")
+    parser.add_argument(
+        "movie_name",
+        type=str,
+        nargs="?",
+        default="Spiderman 1.mkv",
+        help="Target movie filename (e.g. 'Presumed.Innocent.1990.720p.BluRay.x264-[YTS.AM].mp4')",
+    )
+    args = parser.parse_args()
+    movie_name = args.movie_name
 
     root = tk.Tk()
-    # Get the screen width and height
     screen_width = root.winfo_screenwidth()
     screen_height = root.winfo_screenheight()
     root.geometry("%dx%d" % (screen_width, screen_height))
     print("Screen width and height are: ", screen_width, screen_height)
 
-    movie_stem = os.path.splitext(os.path.basename(movie_name))[0]
-    scene_threshold_file = os.path.join(os.getcwd(), 'Movie', movie_stem, f'{movie_name}.theshold_scenes_final.txt')
+    movie_basename = os.path.basename(movie_name)
+    movie_stem = os.path.splitext(movie_basename)[0]
+    result_dir = os.path.join(os.getcwd(), f'result/{movie_basename}_scene_clips')
+
+    scene_threshold_file = os.path.join(result_dir, f'{movie_basename}.theshold_scenes_final.txt')
     if not os.path.exists(scene_threshold_file):
-        scene_threshold_file = os.path.join(os.getcwd(), 'Movie', f'{movie_name}.theshold_scenes_final.txt')
+        scene_threshold_file = os.path.join(os.getcwd(), 'Movie', movie_stem, f'{movie_basename}.theshold_scenes_final.txt')
+    if not os.path.exists(scene_threshold_file):
+        scene_threshold_file = os.path.join(os.getcwd(), 'Movie', f'{movie_basename}.theshold_scenes_final.txt')
+
     scenes_df = pd.read_csv(scene_threshold_file, sep=' ', header=None)
     scenes_df.columns = ['start_frame', 'end_frame']
     scene_start_frames = list(scenes_df["start_frame"])
 
-    # Generate 30 sec back clips for the detected scene boundary
-    # Output will be in ./result/{movie_name}_scene_clips
-    if not os.path.exists( os.path.join(os.getcwd(), f'result/{movie_name}_scene_clips') ):
+    # Generate 30 sec back clips for the detected scene boundary if not already present
+    has_clips = os.path.exists(result_dir) and any(
+        f.lower().endswith('.mp4') for f in os.listdir(result_dir)
+    )
+    if not has_clips:
         print("-------------- Generating 30 sec back scene clips")
         generate_30s_back_scene_clips(movie_name)
 
-    # Read ads and scene description csv files
-    movie_stem = os.path.splitext(os.path.basename(movie_name))[0]
-    path_scene_description_csv = os.path.join(os.getcwd(), 'Movie', movie_stem, 'scene_description.csv')
+    # Read scene description CSV from result/<movie_name>_scene_clips/ first
+    path_scene_description_csv = os.path.join(result_dir, 'scene_description.csv')
     if not os.path.exists(path_scene_description_csv):
-        alt_scene = os.path.join(os.getcwd(), f'result/{movie_name}_scene_clips/scene_description.csv')
+        alt_scene = os.path.join(os.getcwd(), 'Movie', movie_stem, 'scene_description.csv')
         if os.path.exists(alt_scene):
             path_scene_description_csv = alt_scene
 
     if not os.path.exists(path_scene_description_csv):
         print("------------------- Running generate scene description at the scene boundary")
         generate_scene_desc(movie_name)
-        path_scene_description_csv = os.path.join(os.getcwd(), 'Movie', movie_stem, 'scene_description.csv')
+        path_scene_description_csv = os.path.join(result_dir, 'scene_description.csv')
 
     # Read ads description strictly from Ads folder
     path_ads_description_csv = os.path.join(os.getcwd(), 'Ads', 'ads_description.csv')

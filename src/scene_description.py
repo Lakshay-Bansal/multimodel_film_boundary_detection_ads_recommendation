@@ -59,18 +59,19 @@ def generate_scene_desc(
 ) -> pd.DataFrame:
     """
     Scans scene clips for a movie, generates multimodal scene descriptions,
-    and saves scene_description.csv in the Movie sub-folder of the movie name
-    (e.g., Movie/<movie_name>/scene_description.csv).
+    and saves scene_description.csv inside result/<movie_name>_scene_clips/scene_description.csv.
     """
-    movie_stem = os.path.splitext(os.path.basename(movie_name))[0]
+    movie_basename = os.path.basename(movie_name)
+    movie_stem = os.path.splitext(movie_basename)[0]
     movie_subfolder = get_movie_subfolder(movie_name)
-    os.makedirs(movie_subfolder, exist_ok=True)
 
-    save_scene_description_path = os.path.join(movie_subfolder, "scene_description.csv")
+    result_dir = os.path.join(os.getcwd(), f"result/{movie_basename}_scene_clips")
+    os.makedirs(result_dir, exist_ok=True)
+    save_scene_description_path = os.path.join(result_dir, "scene_description.csv")
 
-    # If already generated in Movie sub-folder, read and return
+    # If already generated in result/<movie_name>_scene_clips, read and return
     if os.path.exists(save_scene_description_path) and not force:
-        print(f"Reading existing scene descriptions from Movie sub-folder: {save_scene_description_path}")
+        print(f"Reading existing scene descriptions from: {save_scene_description_path}")
         return pd.read_csv(save_scene_description_path)
 
     # Locate directory containing scene clips

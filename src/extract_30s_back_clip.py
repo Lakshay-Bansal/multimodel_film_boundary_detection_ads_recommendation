@@ -29,28 +29,32 @@ def format_time(seconds):
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 def generate_30s_back_scene_clips(movie_name: str):
-    # movie_name = "Kung Fu Panda (2008).mp4"
-    video_path = os.path.join(os.getcwd(), f'Movie/{movie_name}')
+    movie_basename = os.path.basename(movie_name)
+    movie_stem = os.path.splitext(movie_basename)[0]
+
+    video_path = os.path.join(os.getcwd(), f'Movie/{movie_basename}')
     if not os.path.exists(video_path):
-        movie_stem = os.path.splitext(movie_name)[0]
-        alt_video = os.path.join(os.getcwd(), f'Movie/{movie_stem}/{movie_name}')
+        alt_video = os.path.join(os.getcwd(), f'Movie/{movie_stem}/{movie_basename}')
         if os.path.exists(alt_video):
             video_path = alt_video
 
-    fileName = os.path.join(os.getcwd(), f'Movie/{movie_name}.theshold_scenes_final.txt')
+    # Output path where clips and boundary files are stored
+    output_path = os.path.join(os.getcwd(), f'result/{movie_basename}_scene_clips')
+    if not os.path.exists(output_path):
+        os.makedirs(output_path)
+
+    fileName = os.path.join(output_path, f'{movie_basename}.theshold_scenes_final.txt')
     if not os.path.exists(fileName):
-        movie_stem = os.path.splitext(movie_name)[0]
-        alt_file = os.path.join(os.getcwd(), f'Movie/{movie_stem}/{movie_name}.theshold_scenes_final.txt')
+        alt_file = os.path.join(os.getcwd(), f'Movie/{movie_basename}.theshold_scenes_final.txt')
         if os.path.exists(alt_file):
             fileName = alt_file
+        else:
+            alt_file2 = os.path.join(os.getcwd(), f'Movie/{movie_stem}/{movie_basename}.theshold_scenes_final.txt')
+            if os.path.exists(alt_file2):
+                fileName = alt_file2
 
     df = pd.read_csv(fileName, sep=' ', header=None)
     df.columns = ['start', 'end']
-
-    # Output path where clip is stored
-    output_path = os.path.join(os.getcwd(), f'result/{movie_name}_scene_clips')
-    if not os.path.exists(output_path):
-        os.makedirs(output_path)
 
     for clip_num, start_frame in enumerate(df["start"]):
         output_clip_path = os.path.join(output_path, f"{clip_num+1}_{start_frame}.mp4")
