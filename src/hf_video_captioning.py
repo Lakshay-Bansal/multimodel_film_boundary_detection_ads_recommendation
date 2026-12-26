@@ -321,12 +321,10 @@ def describe_video(
 
     Priority:
     1. OpenRouter Vision API (if OPEN_ROUTER_API is set): queries free multimodal vision model.
-    2. Hugging Face Serverless API (if HUGGINGFACE_API_KEY is set): queries HF vision model.
-    3. Self-hosted Video-LLaVA microservice (if VIDEO_LLAVA_URL is set).
-    Fails immediately with an explicit error if no provider succeeds (no fallback placeholders).
+    2. Self-hosted Video-LLaVA microservice (if VIDEO_LLAVA_URL is set without OpenRouter).
+    3. Local Hugging Face BLIP (transformers): runs Salesforce/blip-image-captioning-large locally on CPU/GPU.
     """
     openrouter_key = get_openrouter_api_key()
-    hf_key = get_hf_api_key(api_key)
     target_hf_model = model_name or os.getenv("HF_MODEL", DEFAULT_HF_MODEL)
     target_openrouter_model = os.getenv("OPENROUTER_VISION_MODEL", DEFAULT_OPENROUTER_MODEL)
 
@@ -336,9 +334,9 @@ def describe_video(
         except ValueError:
             num_frames = 3
 
-    # Check for legacy hosted microservice
+    # Check for legacy hosted microservice if no OpenRouter key is configured
     url = hosted_url or os.getenv("VIDEO_LLAVA_URL")
-    if not openrouter_key and not hf_key and url:
+    if not openrouter_key and url:
         print(f"  [Microservice] Querying self-hosted Video-LLaVA endpoint: {url}")
         with open(video_path, "rb") as video_file:
             files = {"video": video_file}
@@ -347,13 +345,6 @@ def describe_video(
                 raise RuntimeError(f"Hosted microservice failed HTTP {resp.status_code}: {resp.text}")
             data = resp.json()
             return data.get("description", str(data))
-
-    if not openrouter_key and not hf_key:
-        raise ValueError(
-            "No vision API key found!\n"
-            "Please configure OPEN_ROUTER_API (recommended, free vision models)\n"
-            "or HUGGINGFACE_API_KEY in your .env file."
-        )
 
     keyframes = extract_keyframes_from_video(video_path, num_frames=num_frames)
     frame_captions: List[str] = []

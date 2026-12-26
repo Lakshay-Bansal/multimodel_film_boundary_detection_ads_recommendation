@@ -2,13 +2,14 @@
 
 An end-to-end computer vision and multimodal NLP pipeline designed for intelligent, non-disruptive advertisement insertion in full-length movies.
 
-The system automatically detects optimal scene boundaries and transition points using neural shot boundary detection (TransNetV2), extracts contextual clips preceding candidate ad breaks, generates dense visual descriptions using a multimodal Video-LLM (Video-LLaVA), and semantically aligns and recommends the most contextually relevant advertisements using dense sentence embeddings (`BAAI/bge-small-en`) and cosine similarity. It also features a built-in GUI video player demonstrating seamless ad insertion during playback.
+The system automatically detects optimal scene boundaries and transition points using neural shot boundary detection (`TransNetV2`), extracts 30-second contextual clips preceding candidate ad breaks, generates rich visual descriptions via multimodal Vision-LLMs (OpenRouter free vision API with an automatic local `Salesforce/blip-image-captioning-large` fallback, or optional self-hosted Video-LLaVA), and semantically aligns and recommends the most contextually relevant advertisements using dense sentence embeddings (`BAAI/bge-small-en`) and cosine similarity. It also features a built-in responsive GUI video player demonstrating seamless ad insertion during playback.
 
 ---
 
 ## 📌 Table of Contents
 
 - [System Architecture](#-system-architecture)
+- [Models & APIs Used](#-models--apis-used)
 - [Project Features](#-project-features)
 - [Directory Structure](#-directory-structure)
 - [Prerequisites & Environment Setup](#-prerequisites--environment-setup)
@@ -36,7 +37,7 @@ flowchart TD
     E --> F["Scene Clips (result/*_scene_clips)"]
     G["Raw Ad Video Repository (Ads/)"] --> H["Ad Video Files"]
     
-    F --> I["Multimodal Video Captioning API\n(Video-LLaVA Microservice)"]
+    F --> I["Multimodal Keyframe Captioning\n(hf_video_captioning.py)\n1. OpenRouter Vision API\n2. Local BLIP Fallback\n3. Optional Video-LLaVA"]
     H --> I
     
     I --> J["scene_description.csv"]
@@ -51,13 +52,26 @@ flowchart TD
 
 ---
 
+## 🧠 Models & APIs Used
+
+| Pipeline Stage | Model / API | Module | Role & How It Works |
+|---|---|---|---|
+| **1. Shot Boundary Detection** | **TransNetV2** (`soCzech/TransNetV2`) | [`src/threshold_scenes_transnetv2.py`](./src/threshold_scenes_transnetv2.py) | Neural shot transition detector (`frame_pred` & `all_frame_pred` heads) and `TransNetV2.visualize_predictions` `.vis.png` generator. If precomputed `.predictions.txt` is missing, falls back to OpenCV duration-based buffered break detection. |
+| **2. Cloud Vision Captioning (Primary)** | **OpenRouter Chat Completions API** (`https://openrouter.ai/api/v1/chat/completions`) | [`src/hf_video_captioning.py`](./src/hf_video_captioning.py) | Samples 3 evenly spaced JPEG keyframes per 30s clip and queries `nvidia/nemotron-3.5-super-vl:free` (with automatic retry and fallback to `google/gemma-4-26b-a4b-it:free` and `google/gemma-4-31b-it:free`). |
+| **2b. Local Vision Captioning (Fallback / Offline)** | **`Salesforce/blip-image-captioning-large`** (`BLIP`, ~446M params) | [`src/hf_video_captioning.py`](./src/hf_video_captioning.py) | Runs locally via Hugging Face `transformers` (`BlipProcessor` + `BlipForConditionalGeneration`) on CPU/GPU whenever OpenRouter is unavailable, rate-limited, or unconfigured. |
+| **2c. Legacy Video Captioning (Optional)** | **Video-LLaVA Microservice** (`VIDEO_LLAVA_URL`) | [`src/hf_video_captioning.py`](./src/hf_video_captioning.py) | Optional self-hosted HTTP `POST` endpoint accepting raw `.mp4` video files directly when no OpenRouter key is used. |
+| **3. Semantic Embedding & Ad Matching** | **`BAAI/bge-small-en`** (384-dim) + Cosine Similarity | [`src/mapping_scene_with_ads.py`](./src/mapping_scene_with_ads.py) | Encodes cleaned scene and ad descriptions with mean-pooled `AutoModel` embeddings and selects the highest cosine-similarity ad (`np.argmax`) per scene break via `scikit-learn`. |
+| **4. Media Processing & GUI** | **OpenCV**, **Pillow**, **Tkinter** | [`src/extract_30s_back_clip.py`](./src/extract_30s_back_clip.py), [`src/video_player.py`](./src/video_player.py) | Extracts 30s pre-boundary clips, overlays frame/time metadata, renders the responsive desktop player, and switches seamlessly between movie and ad playback. |
+
+---
+
 ## ✨ Project Features
 
 - **Neural Scene Boundary Detection**: Eliminates jarring ad mid-dialogue interruptions by identifying natural visual shot cuts with TransNetV2 and applying configurable temporal exclusion buffers.
 - **Context-Aware Pre-Roll Extraction**: Automatically cuts 30-second context windows leading up to each break point for deep multimodal inspection.
-- **Multimodal Video Captioning**: Interfaces with a hosted Video-LLaVA model to translate dynamic visual and narrative elements into rich natural language descriptions.
-- **Contextual Ad Recommendation**: Encodes scene and ad semantics into dense vector spaces via BGE embeddings, matching ads that resonate with scene tone, themes, and objects.
-- **Interactive Simulation Player**: A full Tkinter + OpenCV media player with time scrubbing, frame tracking, dynamic ad injection, and real-time inspector for scene and ad descriptions.
+- **Multimodal Video Captioning**: Samples keyframes and translates dynamic visual elements into rich natural language descriptions via OpenRouter free vision models or local Hugging Face BLIP (with optional Video-LLaVA microservice support).
+- **Contextual Ad Recommendation**: Encodes scene and ad semantics into dense 384-dim vector spaces via `BAAI/bge-small-en`, matching ads that resonate with scene tone, themes, and objects.
+- **Interactive Simulation Player**: A responsive Tkinter + OpenCV media player with time scrubbing, frame tracking, dynamic ad injection, mid-ad skip (`Next scene`), and real-time inspector for scene and ad descriptions.
 
 ---
 
@@ -66,7 +80,9 @@ flowchart TD
 ```text
 multimodel_film_boundary_detection_ads_recommendation/
 ├── Ads/                                # Repository of candidate advertisement video files
-│   └── ads_description.csv            # Generated multimodal descriptions for all ads
+│   └── ads_description.csv             # Generated multimodal descriptions for all ads
+├── assets/                             # Documentation screenshots
+│   └── video_player_ui.jpg             # Interactive video player UI preview
 ├── Movie/                              # Movie datasets, TransNetV2 predictions & cut files
 │   ├── Kung Fu Panda (2008)/           # Processed frames, scene timestamps & predictions
 │   └── Spiderman 1/                    # Predictions, visualizations & boundary frames
@@ -83,12 +99,13 @@ multimodel_film_boundary_detection_ads_recommendation/
 │   └── README.md                       # Comprehensive documentation for legacy code
 ├── src/                                # Core processing pipeline modules
 │   ├── extract_30s_back_clip.py        # Extracts 30-sec video clips preceding scene cuts
+│   ├── hf_video_captioning.py          # OpenRouter Vision API + local BLIP captioning engine
 │   ├── mapping_scene_with_ads.py       # Embeds descriptions & performs cosine similarity matching
-│   ├── scene_description.py            # Generates descriptions for scene clips via Video-LLaVA API
-│   ├── threshold_scenes_transnetv2.py  # Filters TransNetV2 predictions to determine ad break points
+│   ├── scene_description.py            # Generates descriptions for scene clips
+│   ├── threshold_scenes_transnetv2.py  # Filters TransNetV2 predictions & generates .vis.png
 │   ├── utils.py                        # Timecode and frame conversion utilities
-│   └── video_player.py                 # Interactive GUI player demonstrating ad insertion
-├── ads_description.py                  # Generates descriptions for ads via Video-LLaVA API
+│   └── video_player.py                 # Responsive interactive GUI player with ad insertion
+├── ads_description.py                  # Incrementally generates descriptions for ads into Ads/
 ├── main.py                             # Unified pipeline runner for single movie execution
 ├── requirements.txt                    # Project Python package dependencies
 ```
@@ -157,7 +174,28 @@ The pipeline generates rich multimodal descriptions for video clips without requ
    Optionally set `VIDEO_LLAVA_URL=http://<IP>:8084/describe_video` in `.env`.
 
 > [!IMPORTANT]
-> The pipeline fails fast with an explicit error if vision model API calls fail or credentials are missing, preventing corrupt or placeholder dummy descriptions from polluting downstream semantic recommendation.
+> If `OPEN_ROUTER_API` is omitted or temporarily rate-limited, the pipeline automatically falls back to running `Salesforce/blip-image-captioning-large` locally via `transformers`. If captioning still fails (e.g., invalid video or missing local dependencies), the pipeline stops immediately with an explicit error rather than writing dummy placeholder descriptions.
+
+### 6. Quick End-to-End Setup & Test Checklist
+Follow these steps after cloning the repository to test the full pipeline from scratch:
+
+1. **Create `.env` from the template** (optional if using local BLIP only):
+   ```powershell
+   copy .env.example .env
+   ```
+   *(Add `OPEN_ROUTER_API` in `.env` if you want cloud vision captioning; otherwise local BLIP runs automatically.)*
+2. **Add your movie file** into `Movie/` (e.g., `Movie/my_movie.mp4`).
+3. **Add candidate ad `.mp4` files** into `Ads/` and build your local ad inventory CSV:
+   ```powershell
+   python ads_description.py --force
+   ```
+   *(Note: Any pre-existing `Ads/ads_description.csv` references the author's original local paths, so regenerating it updates `video_path` to your local `Ads/` files.)*
+4. **Run the end-to-end pipeline and launch the player**:
+   ```powershell
+   python main.py "my_movie.mp4" --play
+   ```
+   *(Add `--images` if you also want TransNetV2 `<movie_name>.vis.png` output inside `result/<movie_name>_scene_clips/`.)*
+5. **Verify in the GUI Player**: Click **`Load video`**, select `Movie/my_movie.mp4`, and watch the movie play 5 seconds into the first boundary where the matched ad automatically plays—or click **`Next scene`** anytime to jump between boundaries.
 
 ---
 
