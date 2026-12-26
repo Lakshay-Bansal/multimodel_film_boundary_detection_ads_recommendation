@@ -295,16 +295,16 @@ python main.py "<movie_name>" --play
 |---|---|---|
 | **[1]** | **Video Player** | Displays the movie stream with live `Frame` and `Time` (`HH:MM:SS`) overlaid in the top-right. When playback hits a boundary frame, it pauses the movie, plays the matched ad in-place, and then resumes. |
 | **[2]** | **Scene Boundary** | Lists all detected ad-break frame numbers (one per line) loaded from `*.theshold_scenes_final.txt`. |
-| **[3]** | **Video Buttons** | **`Load video`**: Open `Movie/<movie_name>` (starts 15s before the first boundary). **`Next scene`**: Jump to the next boundary and refresh descriptions. **`Back 30s` / `Next 30s`**: Scrub 30 seconds. **`pause` / `play`**: Control playback. |
+| **[3]** | **Video Buttons** | **`Load video`**: Open `Movie/<movie_name>` (starts 5s before the first boundary). **`Next scene`**: Jump 5s before the next boundary (also skips an active ad mid-playback) and refresh descriptions. **`Back 30s` / `Next 30s`**: Scrub 30 seconds. **`pause` / `play`**: Control playback. |
 | **[4]** | **Scene Description** | Shows the multimodal visual description of the 30s clip leading up to the active boundary (`scene_description.csv`). |
 | **[5]** | **ads Description** | Shows the description of the highest-similarity advertisement matched to the active scene (`Ads/ads_description.csv`). |
 
 #### How to Play & Verify Ad Insertion:
 1. **Launch the Player**: Run either command above. The player loads the detected boundary frames from `result/<movie_name>_scene_clips/<movie_name>.theshold_scenes_final.txt`, scene descriptions from `result/<movie_name>_scene_clips/scene_description.csv`, and ad mappings against `Ads/ads_description.csv`.
 2. **Load the Movie File**: Click the **`Load video`** button in the player UI and select `Movie/<movie_name>` in the file dialog.
-3. **Watch Automatic Ad Insertion**: Playback automatically starts **15 seconds before the first detected scene boundary** (with live frame number and timestamp overlaid in the top-right). When the movie reaches the exact boundary frame, the player automatically pauses the movie, plays the semantically matched advertisement video in the same window, updates the **Scene Description** and **ads Description** panes for the next boundary, and resumes movie playback.
+3. **Watch Automatic Ad Insertion**: Playback automatically starts **5 seconds before the first detected scene boundary** (with live frame number and timestamp overlaid in the top-right) so you can see the scene context leading into the ad. When the movie reaches the exact boundary frame, the player automatically pauses the movie, plays the semantically matched advertisement video in the same window, updates the **Scene Description** and **ads Description** panes for the next boundary, and resumes movie playback.
 4. **Navigate & Verify All Boundaries**:
-   - **`Next scene`**: Jump directly to the next detected scene boundary frame and update the Scene Description and Recommended Ad panes.
+   - **`Next scene`**: Jump **5 seconds before** the next detected scene boundary (even while an ad is currently playing, skipping the rest of the ad) and update the Scene Description and Recommended Ad panes.
    - **`Back 30s` / `Next 30s`**: Scrub 30 seconds backward or forward around a boundary.
    - **`pause` / `play`**: Pause or resume playback at any point.
    - **Scene Boundary List**: Right-hand scrollable pane listing all detected boundary frame indices.

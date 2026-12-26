@@ -125,8 +125,15 @@ class SimpleVideoPlayer:
         file_path = filedialog.askopenfilename()
         if not file_path:
             return
+        self.scene_number = 0
+        self.scene_number_updated = False
+        self.playing_ads = False
+        self.play = True
         self.cap = cv2.VideoCapture(file_path)
-        self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.scene_start_frames[self.scene_number]-15*24)
+        fps = int(self.cap.get(cv2.CAP_PROP_FPS)) or 24
+        self.cap.set(cv2.CAP_PROP_POS_FRAMES, max(0, int(self.scene_start_frames[self.scene_number]) - 5 * fps))
+        self.update_scene_desc_box()
+        self.update_ads_desc_box()
         self.play_video()
     
     def tranform_frame(self, frame):
@@ -168,19 +175,19 @@ class SimpleVideoPlayer:
                     self.video_label.image = photo
 
                     # Check if the current frame number is the desired frame to play the clip
-                    # print(self.current_frame_number, self.scene_start_frames[self.scene_number])
-                    if self.current_frame_number == int(self.scene_start_frames[self.scene_number]):
-                        self.play_ads(self.ads_description["video_path"].iloc[self.map_ads_idx[self.scene_number]])
-                        
-                        # Whenever scene number updates new scene description and ads should be displayed
+                    if (
+                        self.scene_number < len(self.scene_start_frames)
+                        and self.current_frame_number == int(self.scene_start_frames[self.scene_number])
+                    ):
+                        ad_path = self.ads_description["video_path"].iloc[self.map_ads_idx[self.scene_number]]
+                        self.scene_number += 1
+                        self.scene_number_updated = True
                         if self.scene_number < len(self.scene_start_frames):
-                            self.scene_number += 1
-                            self.scene_number_updated = True
                             self.update_scene_desc_box()
                             self.update_ads_desc_box()
-
-                        elif self.scene_number > len(self.scene_start_frames):
+                        else:
                             print("You had viewed all the scene boundary")
+                        self.play_ads(ad_path)
 
                 self.root.after(30, self.play_video)  # Adjust the delay to control the frame rate
 
@@ -199,32 +206,42 @@ class SimpleVideoPlayer:
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.current_frame_number)
 
     def next_scene(self):
+        if self.cap is None:
+            return
+        was_playing_ads = self.playing_ads
+        if self.playing_ads:
+            self.playing_ads = False
         if not self.scene_number_updated:
             self.scene_number += 1
         self.total_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         if self.scene_number < len(self.scene_start_frames):
-            self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.scene_start_frames[self.scene_number])
-            self.pause()
+            fps = int(self.cap.get(cv2.CAP_PROP_FPS)) or 24
+            target_frame = max(0, int(self.scene_start_frames[self.scene_number]) - 5 * fps)
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, target_frame)
+            if not was_playing_ads:
+                self.pause()
             self.show_updated_frame()
-            # time.sleep(1)
-            # self.play()
 
             self.update_scene_desc_box()
             self.update_ads_desc_box()
 
-        elif self.scene_number > len(self.scene_start_frames):
+        else:
             print("You had viewed all the scene boundary")
         
         self.scene_number_updated = False
 
     # Update the scene description in the box as soon as scene change is detected
     def update_scene_desc_box(self):
+        if self.scene_number >= len(self.scene_description):
+            return
         self.scene_desc_frame.configure(state=tk.NORMAL)
         self.scene_desc_frame.delete('1.0', tk.END)
         self.scene_desc_frame.insert(tk.END, self.scene_desc_display(self.scene_description['description'].iloc[self.scene_number]))
         self.scene_desc_frame.configure(state=tk.DISABLED)
     
     def update_ads_desc_box(self):
+        if self.scene_number >= len(self.map_ads_idx):
+            return
         self.ads_desc_frame.configure(state=tk.NORMAL)
         self.ads_desc_frame.delete('1.0', tk.END)
         self.ads_desc_frame.insert(tk.END, self.scene_desc_display(self.ads_description["description"].iloc[self.map_ads_idx[self.scene_number]]))
@@ -263,7 +280,7 @@ class SimpleVideoPlayer:
         self.ads_cap = cv2.VideoCapture(clip_path)
         print(f"Playing AD number: {self.scene_number}, Path: {clip_path}, {self.ads_cap.isOpened()}")
 
-        while self.ads_cap.isOpened():
+        while self.ads_cap.isOpened() and self.playing_ads:
             ret, frame = self.ads_cap.read()
             if ret:
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -279,7 +296,6 @@ class SimpleVideoPlayer:
 
         self.ads_cap.release()
         self.playing_ads = False
-        self.play_video()  # Resume the main video
     
 
 if __name__ == "__main__":
